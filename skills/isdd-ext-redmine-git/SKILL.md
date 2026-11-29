@@ -8,7 +8,7 @@ license: MIT
 metadata:
   isdd-ext: workflow
   service: redmine-git
-  version: "v0.1.0"
+  version: "v0.2.0"
 ---
 
 # isdd-ext-redmine-git — Redmine のチケットと Git で isdd の作業を管理する（作業の決まり）
@@ -56,12 +56,34 @@ isdd-spec の開始の判定（フローを決めたあと）と、isdd-reverse-
      `issue.json` の形: `{"issue": {"project_id": "[redmine-git.project]", "subject": "[題]", "description": "[本文]"}}`。応答の `issue.id` をチケットの番号として使う。作った `issue.json` は送ったあと消す。
      Redmine の版や設定によっては、プロジェクトを数値の ID でしか受け付けない、トラッカー（`tracker_id`）が無いと作れない、ということがある。エラーが返ったら、推測で項目を足さず、応答の文をユーザーに報告して止まる。
    - `issue.create` が `manual` のときは、チケットの番号をほかの問いと同じ応答で聞く。
-2. `docs/active_issue` に、サービスと番号を 1 行で書く（例: `redmine-git #123`）。変更フローでは、`docs/active_change` を作るときに同じ時に作る。
-3. `branch.pattern`（既定 `issue-{番号}-{短い名前}`）でブランチの名前を作り、作って移る。`{短い名前}` は依頼を表す英小文字とハイフンの短い語にする。
+2. チケットのブランチを、リモートの最新の既定のブランチから作って移る。今いるブランチや手元の古い `main` から作ると、取り込むときに関係の無い差分が混ざるため。
+   1. 作業ツリーに未コミットの変更が無いことを確かめる。出力が空でなければ、変更を退避したり捨てたりせず、出力をユーザーに報告して止まる。
 
-   ```bash
-   git switch -c [ブランチ名]
-   ```
+      ```bash
+      git status --porcelain
+      ```
+
+   2. リモートの最新を取る。
+
+      ```bash
+      git fetch origin
+      ```
+
+   3. 起点を、リモートの既定のブランチ（次の出力。例: `origin/main`）にする。出力が無いときは `git remote set-head origin --auto` を実行してから、もう一度読む。
+
+      ```bash
+      git symbolic-ref --short refs/remotes/origin/HEAD
+      ```
+
+   4. `branch.pattern`（既定 `issue-{番号}-{短い名前}`）でブランチの名前を作り、起点から作って移る。`{短い名前}` は依頼を表す英小文字とハイフンの短い語にする。同じ名前のブランチが既にあれば、作り直さずにユーザーに報告して止まる。
+
+      ```bash
+      git switch --no-track -c [ブランチ名] [起点]
+      ```
+
+      `--no-track` は省かない。省くと上流が既定のブランチ（`origin/main` など）になり、git の設定によっては 2 回目からの `git push` が既定のブランチへ送られるため。
+
+3. `docs/active_issue` に、サービスと番号を 1 行で書く（例: `redmine-git #123`）。変更フローでは、`docs/active_change` を作るときに同じ時に作る。
 
 ## 途中から再開するときにすること
 
@@ -72,6 +94,7 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 
 ## 確認を受けたときにすること
 
+- この節と「実装のときにすること」でコミットしたら、そのたびにチケットのブランチを push する（作業が手元にしか無い状態を作らないため）。最初の push は `git push -u origin [ブランチ名]`、2 回目からは `git push`。push するのはチケットのブランチだけ。
 - 確認 1 回目（要件定義書の確認）を受けたら、要件定義書（新規は `docs/requirements.md`、変更は変更要件定義書）をコミットする。コミットメッセージには `commit.ref` を入れる。続けてチケットに確認の記録を書く（チケットの更新で、注記 `notes` だけを送る）。
 
   ```bash
@@ -87,6 +110,7 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 ## 実装のときにすること
 
 - `commit.unit` が `task` のときは、`tasks.md` の 1 件を終えるごとにコミットする。`change` のときは、実装後レビューの終わりに 1 回だけコミットする。
+- コミットしたら、そのたびに `git push` する（「確認を受けたときにすること」の最初の行と同じ）。
 - コミットメッセージには、必ず `commit.ref`（既定 `refs #{番号}`）でチケットの番号を入れる。`fixes` や `closes`（Redmine の修正キーワード）は使わない（設定によってはチケットの状態が変わるため。状態は人が変える）。
 - isdd-setup が入れた `scripts/isdd/commit-msg` フックが、チケットの番号の無いコミットを拒否する。拒否されたら、メッセージに番号を足してコミットし直す。フックを外したり、`--no-verify` で飛ばしたりしない。
 
@@ -95,7 +119,7 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 実装後レビューで正本への反映と未整合ゼロを確かめたあとに行う。
 
 1. `docs/active_issue` を消し、その削除もコミットする。
-2. ブランチを push する。
+2. ブランチを push する（途中のコミットは既に push してあるので、ここで送るのは最後のコミット）。
 
    ```bash
    git push -u origin [ブランチ名]
@@ -119,8 +143,10 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 
 ## 出典と確認日
 
-確認日: 2026-11-29（公式文書の検索結果で確かめた。実際の Redmine では動かしていない。最初に使うプロジェクトで確かめる）
+確認日: 2026-11-29（公式文書の検索結果で確かめた。実際の Redmine では動かしていない。最初に使うプロジェクトで確かめる）。2026-11-30 にブランチの起点とこまめな push を足した
 
+- `git switch -c`（起点の指定、`--no-track`）: https://git-scm.com/docs/git-switch
+- `git remote set-head --auto`（`refs/remotes/origin/HEAD` を作る）: https://git-scm.com/docs/git-remote
 - REST API の認証（`X-Redmine-API-Key` ヘッダ）と Content-Type: https://www.redmine.org/projects/redmine/wiki/rest_api 、https://www.redmine.org/projects/redmine/wiki/Rest_api_with_curl
 - チケットの作成（`POST /issues.json`、`project_id`・`subject`・`description`）と更新（`PUT /issues/[番号].json`、`notes`）: https://www.redmine.org/projects/redmine/wiki/rest_issues
 - プロジェクトを識別子で指定できない版がある: https://www.redmine.org/issues/23766

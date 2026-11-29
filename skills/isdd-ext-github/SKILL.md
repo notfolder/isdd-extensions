@@ -8,7 +8,7 @@ license: MIT
 metadata:
   isdd-ext: workflow
   service: github
-  version: "v0.1.0"
+  version: "v0.2.0"
 ---
 
 # isdd-ext-github — GitHub の issue とプルリクエストで isdd の作業を管理する（作業の決まり）
@@ -50,12 +50,34 @@ isdd-spec の開始の判定（フローを決めたあと）と、isdd-reverse-
 
      出力の URL の末尾の数字を issue の番号として使う。
    - `issue.create` が `manual` のときは、issue の番号をほかの問いと同じ応答で聞く。
-2. `docs/active_issue` に、サービスと番号を 1 行で書く（例: `github #123`）。変更フローでは、`docs/active_change` を作るときに同じ時に作る。
-3. `branch.pattern`（既定 `issue-{番号}-{短い名前}`）でブランチの名前を作り、作って移る。`{短い名前}` は依頼を表す英小文字とハイフンの短い語にする。
+2. issue のブランチを、リモートの最新の取り込み先から作って移る。今いるブランチや手元の古い `main` から作ると、プルリクエストに関係の無い差分が混ざるため。
+   1. 作業ツリーに未コミットの変更が無いことを確かめる。出力が空でなければ、変更を退避したり捨てたりせず、出力をユーザーに報告して止まる。
 
-   ```bash
-   git switch -c [ブランチ名]
-   ```
+      ```bash
+      git status --porcelain
+      ```
+
+   2. リモートの最新を取る。
+
+      ```bash
+      git fetch origin
+      ```
+
+   3. 起点を決める。`pr.target` があれば `origin/[pr.target]`。無ければリモートの既定のブランチ（次の出力。例: `origin/main`）。出力が無いときは `git remote set-head origin --auto` を実行してから、もう一度読む。
+
+      ```bash
+      git symbolic-ref --short refs/remotes/origin/HEAD
+      ```
+
+   4. `branch.pattern`（既定 `issue-{番号}-{短い名前}`）でブランチの名前を作り、起点から作って移る。`{短い名前}` は依頼を表す英小文字とハイフンの短い語にする。同じ名前のブランチが既にあれば、作り直さずにユーザーに報告して止まる。
+
+      ```bash
+      git switch --no-track -c [ブランチ名] [起点]
+      ```
+
+      `--no-track` は省かない。省くと上流が取り込み先（`origin/main` など）になり、git の設定によっては 2 回目からの `git push` が取り込み先へ送られるため。
+
+3. `docs/active_issue` に、サービスと番号を 1 行で書く（例: `github #123`）。変更フローでは、`docs/active_change` を作るときに同じ時に作る。
 
 ## 途中から再開するときにすること
 
@@ -66,6 +88,7 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 
 ## 確認を受けたときにすること
 
+- この節と「実装のときにすること」でコミットしたら、そのたびに issue のブランチを push する（作業が手元にしか無い状態を作らず、CI を早く回すため）。最初の push は `git push -u origin [ブランチ名]`、2 回目からは `git push`。push するのは issue のブランチだけ。
 - 確認 1 回目（要件定義書の確認）を受けたら、要件定義書（新規は `docs/requirements.md`、変更は変更要件定義書）をコミットする。コミットメッセージには `commit.ref` を入れる。続けて issue に確認の記録を書く。
 
   ```bash
@@ -79,6 +102,7 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 ## 実装のときにすること
 
 - `commit.unit` が `task` のときは、`tasks.md` の 1 件を終えるごとにコミットする。`change` のときは、実装後レビューの終わりに 1 回だけコミットする。
+- コミットしたら、そのたびに `git push` する（「確認を受けたときにすること」の最初の行と同じ）。
 - コミットメッセージには、必ず `commit.ref`（既定 `#{番号}`）で issue の番号を入れる。
 - isdd-setup が入れた `scripts/isdd/commit-msg` フックが、issue の番号の無いコミットを拒否する。拒否されたら、メッセージに番号を足してコミットし直す。フックを外したり、`--no-verify` で飛ばしたりしない。
 
@@ -87,7 +111,7 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 実装後レビューで正本への反映と未整合ゼロを確かめたあとに行う。
 
 1. `docs/active_issue` を消し、その削除もコミットする。
-2. ブランチを push する。
+2. ブランチを push する（途中のコミットは既に push してあるので、ここで送るのは最後のコミット）。
 
    ```bash
    git push -u origin [ブランチ名]
@@ -117,8 +141,11 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 
 ## 出典と確認日
 
-確認日: 2026-11-29（公式文書の検索結果で確かめた。実際の GitHub では動かしていない。最初に使うプロジェクトで確かめる）
+確認日: 2026-11-29（公式文書の検索結果で確かめた。実際の GitHub では動かしていない。最初に使うプロジェクトで確かめる）。2026-11-30 にブランチの起点とこまめな push を足した
 
+- GitHub flow（ブランチにこまめに push する）: https://docs.github.com/en/get-started/using-github/github-flow
+- `git switch -c`（起点の指定、`--no-track`）: https://git-scm.com/docs/git-switch
+- `git remote set-head --auto`（`refs/remotes/origin/HEAD` を作る）: https://git-scm.com/docs/git-remote
 - `gh issue create`（`--title`、`--body`）: https://cli.github.com/manual/gh_issue_create
 - `gh issue comment`（`--body`）: https://cli.github.com/manual/gh_issue_comment
 - `gh pr create`（`--base`、`--title`、`--body`。`--base` を省くとリポジトリの既定のブランチ）: https://cli.github.com/manual/gh_pr_create

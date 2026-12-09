@@ -8,7 +8,7 @@ license: MIT
 metadata:
   isdd-ext: workflow
   service: redmine-git
-  version: "v0.2.0"
+  version: "v0.3.0"
 ---
 
 # isdd-ext-redmine-git — Redmine のチケットと Git で isdd の作業を管理する（作業の決まり）
@@ -116,7 +116,7 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 
 ## 実装後レビューのあとにすること
 
-実装後レビューで正本への反映と未整合ゼロを確かめたあとに行う。
+作業の終わりに行う。isdd-build では、実装後レビューで正本への反映と未整合ゼロを確かめたあと。isdd-reverse-engineering では、対応表チェックが合格して文書をコミットしたあと（逆引きは実装後レビューを通らずに終わる）。ここで `docs/active_issue` を消さずにマージすると、既定のブランチで次に isdd を使ったとき、終わった issue の作業が続いていると読まれる。
 
 1. `docs/active_issue` を消し、その削除もコミットする。
 2. ブランチを push する（途中のコミットは既に push してあるので、ここで送るのは最後のコミット）。

@@ -4,11 +4,12 @@ description: >
   isdd の追加スキル（作業の決まり）。GitHub の issue とプルリクエストで、isdd の作業を issue 1 件に結び付け、
   issue ごとのブランチ、issue 番号つきのコミット、実装後レビューのあとのプルリクエストまでを決まった手順で行う。
   isdd-spec、isdd-build、isdd-reverse-engineering、isdd-setup が開始時に読む。マージは人が行う。
+  isdd-operations の運用の調査では、構成変更の issue に報告を書き、手順書（Excel）を issue のブランチにコミットして渡す。
 license: MIT
 metadata:
   isdd-ext: workflow
   service: github
-  version: "v0.3.0"
+  version: "v0.4.0"
 ---
 
 # isdd-ext-github — GitHub の issue とプルリクエストで isdd の作業を管理する（作業の決まり）
@@ -33,6 +34,7 @@ isdd の作業（要件定義から実装後レビューまで）を GitHub の 
 | 設定名 | 選べる値 | 既定値 | 内容 |
 |---|---|---|---|
 | `commit.ref` | 文字列 | `#{番号}` | コミットメッセージに入れる issue の書き方。`{番号}` を issue の番号に置き換える |
+| `github.ops_label` | 文字列 | なし（任意） | 運用の調査（isdd-operations）で、構成変更の issue を探すときと作るときに使うラベルの名前。ラベルは人がリポジトリに先に作っておく。空ならラベルを使わない |
 
 ほかに、本体が決める作業の決まりの共通の設定（`workflow`、`issue.create`、`branch.pattern`、`commit.unit`、`pr.create`、`pr.target`）を使う。
 
@@ -127,6 +129,54 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 
 4. 作ったプルリクエストの URL を最終報告に書く。マージはしない。
 
+## 運用の調査のときにすること
+
+isdd-operations が、調査の始め（手順 1）と、報告と手順書を作ったあと（手順 2〜4）に行う。運用の調査はコードを変えないので、`docs/active_issue` は作らず、プルリクエストも作らない。コードの直しが要るときは isdd-operations が isdd-spec へ渡し、そちらの作業で「作業を始めるときにすること」からの手順になる。issue を探す・作る・コメントする、手順書のブランチを作る・コミットする・push する操作は、ユーザーの許可を求めずに行う。
+
+1. 構成変更の issue を決める。
+   - 依頼に issue の番号があれば、それを使う。
+   - 無ければ、同じ件の開いている issue を探す。`[語]` は、調べる対象（サーバーや機能の名前）か現象を表す語。`github.ops_label` に値があれば `--label "[github.ops_label]"` を足す。題名を読んで同じ件と判断できるものが 1 件あれば、それを使い、使った番号を最初の応答に書く。候補が複数あって決められなければ、番号と題名を示してユーザーに聞く。
+
+     ```bash
+     gh issue list --state open --search "[語]" --json number,title,url
+     ```
+
+   - 見つからなければ、`issue.create` が `auto` のときは作る（`manual` のときは、番号をほかの問いと同じ応答で聞く）。題は「[調べる対象]: [現象か依頼]」の 1 行。本文には、きっかけ（出来事・定期・変更・依頼のどれかと、依頼の要約）、調べる対象、「isdd-operations で調べる」ことだけを書く。`github.ops_label` に値があれば `--label "[github.ops_label]"` を足す。出力の URL の末尾の数字を issue の番号として使う。
+
+     ```bash
+     gh issue create --title "[題]" --body "[本文]"
+     ```
+
+2. `report.md` を書いたら、その要点を issue のコメントに書く。書くのは「分かったこと」「仮説」「次にすること」「未確認のこと」の要点と、`report.md` のパスだけ。`evidence/` の記録（ログの行、SQL の結果）は貼らない（秘密の値や個人の情報が残りうるため）。
+
+   ```bash
+   gh issue comment [番号] --body-file [要点を書いたファイル]
+   ```
+
+   要点を書いたファイルは履歴のフォルダの外（一時フォルダ）に作り、送ったあと消す。
+3. 手順書を作ったら、issue のブランチにコミットして push し、issue のコメントからリンクする（`gh` は issue に画像と動画しか添付できず、Excel を添付できないため）。`[フォルダ]` は履歴のフォルダ（`.history/[YYYYMMDD]-ops-[概要]`）。
+   1. issue のブランチがまだ無ければ、「作業を始めるときにすること」の手順 2 と同じ方法（`git fetch origin`、起点、`git switch --no-track -c [ブランチ名] [起点]`）で作って移る。ただし、未コミットの変更の確かめでは、`git status --porcelain` の出力に履歴のフォルダ以外の行が無ければ進む。既にあれば `git switch [ブランチ名]` で移り、`git pull --ff-only` で最新にする。
+   2. 手順のデータと手順書だけをコミットして push する。`report.md` と `evidence/` はコミットしない。コミットメッセージには `commit.ref` を入れる。
+
+      ```bash
+      git add [フォルダ]/runbook.json [フォルダ]/runbook-staging-1.xlsx
+      git commit -m "[題] [commit.ref]"
+      git push -u origin [ブランチ名]
+      ```
+
+   3. ファイルの URL を次で作り、issue のコメントに、どの回の手順書か（検証の 1 回目・検証の 2 回目・本番）、URL、人がすること（最終報告の「手順書」の 3 行）を書く。
+
+      ```bash
+      gh browse [フォルダ]/runbook-staging-1.xlsx --branch [ブランチ名] --no-browser
+      ```
+
+4. 人が検証環境か本番環境で手順書を実行し、実行記録を書き込んだファイルを同じパスで issue のブランチにコミットして push したと伝えられたら、受け取って次の回を作る。
+   1. `git switch [ブランチ名]` で移り、`git pull --ff-only` で取り込む。取り込めなければ、エラーの文を報告して止まる。
+   2. isdd-operations の「手順書を作る」の手順で、実行済みの手順書を読み、次の回のファイル（検証の 1 回目からは `runbook-staging-2.xlsx`、検証の 2 回目からは `runbook-production.xlsx`）を作る。
+   3. 作ったファイル（`runbook.json` が変わっていればそれも）を手順 3 と同じ方法でコミットして push し、URL と、実行済みの手順書から読んだ結果（いつ・何を実行し、結果がどうだったか）を issue のコメントに書く。本番の実行済みの手順書を受け取ったときは、結果をコメントに書くだけで、次のファイルは作らない。
+
+issue は閉じず、手順書のブランチは消さない。閉じることと、ブランチを取り込むかどうかは人が決める。
+
 ## してはいけないこと
 
 - 既定のブランチ（`main` など。`pr.target` があればそのブランチ）へ直接 push しない。push するのは issue のブランチだけ。
@@ -136,6 +186,7 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 - `commit-msg` フックを外さない。`--no-verify` を使わない。
 - 強制 push（`git push --force`）をしない。
 - issue やプルリクエストに、要件定義書・設計書の中身、接続情報の値を写さない。
+- 運用の調査（isdd-operations）では、検証環境と本番環境を変えず、手順書のコマンドをどの環境でも実行しない（実行するのは人）。`evidence/` の記録をissue に貼らない、コミットもしない。
 - `gh auth status` が失敗する、push が拒否される、issue やプルリクエストが作れない、のどれかが起きたら、別の方法で回避せず、起きたエラーの文をユーザーに報告して止まる。
 - isdd の規則（確認の 2 回、チェッカー、接続テスト）を省く理由にしない。
 
@@ -151,3 +202,9 @@ isdd-spec の途中再開と、isdd-build の開始の確認で行う。
 - `gh pr create`（`--base`、`--title`、`--body`。`--base` を省くとリポジトリの既定のブランチ）: https://cli.github.com/manual/gh_pr_create
 - 閉じるキーワード（`Closes #番号`。取り込み先が既定のブランチのときだけ効く）: https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
 - 未確認: `gh issue create` の出力が issue の URL だけになるか（版による）。`gh auth status` の終了コード（ログインしていないとき 0 以外になるか）
+- 2026-12-13 に「運用の調査のときにすること」を足した（公式文書を読んで確かめた。実際の GitHub では動かしていない）
+  - `gh issue list`（`--state`、`--search`、`--label`、`--json`。既定は開いている issue だけ）: https://cli.github.com/manual/gh_issue_list
+  - `gh issue create` の `--label`、`gh issue comment` の `--body-file`。どちらの `--attach` も画像と動画のファイルだけ: https://cli.github.com/manual/gh_issue_create 、https://cli.github.com/manual/gh_issue_comment
+  - 画面からは issue に Excel（`.xlsx`）を添付できるが、コマンドから添付できるのは画像と動画だけ: https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files
+  - `gh browse`（`--branch`、`--no-browser` で URL を出す）: https://cli.github.com/manual/gh_browse
+  - 未確認: 無いラベルを `--label` に渡したときの動き。`gh browse` が、日本語を含むパスの URL を正しく作るか。`commit-msg` フックが無いプロジェクト（isdd-setup を実行していない）でも手順が変わらないこと
